@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, Mail, ChevronDown } from 'lucide-react';
+import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, Mail, User, LogOut } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
 const categories = ['All pieces', 'Abayas', 'Hijabs', 'Niqabs', 'Jilbabs', 'Zuri outfits'];
@@ -23,6 +23,12 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(Boolean(supabase));
+  const [customer, setCustomer] = useState(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [authMode, setAuthMode] = useState('signin');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -30,13 +36,14 @@ export default function App() {
     async function loadProducts() {
       const { data, error } = await supabase
         .from('products')
-        .select('id,name,category_id,short_description,description,base_price,is_featured,product_images(image_url,is_primary),categories(name)')
+        .select('id,name,category_id,short_description,description,base_price,is_featured,product_images(image_url,is_primary),categories(name),product_variants(id,price_adjustment,is_active)')
         .eq('is_active', true)
         .order('created_at', { ascending: false });
       if (!alive) return;
       if (!error && data?.length) {
         setProducts(data.map(p => ({
           id: p.id,
+          variantId: p.product_variants?.find(v => v.is_active)?.id || null,
           name: p.name,
           category: p.categories?.name || 'Collection',
           price: p.base_price,
@@ -51,6 +58,24 @@ export default function App() {
     return () => { alive = false; };
   }, []);
 
+  async function loadCustomerData(userId) {
+    if (!supabase || !userId) return;
+    const { data: saved } = await supabase.from('wishlists').select('product_id,products(id,name,short_description,description,base_price,product_images(image_url,is_primary),categories(name))').eq('user_id', userId);
+    if (saved) setWishlist(saved.map(row => { const p = row.products; return p ? { id:p.id, name:p.name, category:p.categories?.name || 'Collection', price:p.base_price, description:p.short_description || p.description || '', image:p.product_images?.find(i=>i.is_primary)?.image_url || p.product_images?.[0]?.image_url || '', variantId:null } : null; }).filter(Boolean));
+    const { data: existingCart } = await supabase.from('carts').select('id').eq('user_id', userId).maybeSingle();
+    if (existingCart) {
+      const { data: rows } = await supabase.from('cart_items').select('quantity,product_variants(id,price_adjustment,products(id,name,base_price,short_description,description,product_images(image_url,is_primary),categories(name)))').eq('cart_id', existingCart.id);
+      if (rows) setCart(rows.map(row => { const v=row.product_variants; const p=v?.products; return p ? { id:p.id, variantId:v.id, name:p.name, category:p.categories?.name || 'Collection', price:Number(p.base_price)+Number(v.price_adjustment||0), description:p.short_description||p.description||'', image:p.product_images?.find(i=>i.is_primary)?.image_url||p.product_images?.[0]?.image_url||'', quantity:row.quantity } : null; }).filter(Boolean));
+    }
+  }
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => { const user=data.session?.user || null; setCustomer(user); if(user) loadCustomerData(user.id); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => { const user=session?.user || null; setCustomer(user); if(user) loadCustomerData(user.id); else { setCart([]); setWishlist([]); } });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
   const filtered = useMemo(() => products.filter(p =>
     (activeCategory === 'All pieces' || p.category?.toLowerCase() === activeCategory.toLowerCase()) &&
     (p.name.toLowerCase().includes(search.toLowerCase()) || p.description.toLowerCase().includes(search.toLowerCase()))
@@ -59,24 +84,47 @@ export default function App() {
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  function toggleWishlist(product) {
-    setWishlist(current => current.some(item => item.id === product.id)
-      ? current.filter(item => item.id !== product.id)
-      : [...current, product]);
-    setNotice(wishlist.some(item => item.id === product.id) ? 'Removed from your wishlist' : 'Saved to your wishlist');
+  async function toggleWishlist(product) {
+    const alreadySaved = wishlist.some(item => item.id === product.id);
+    setWishlist(current => alreadySaved ? current.filter(item => item.id !== product.id) : [...current, product]);
+    if (supabase && customer && !String(product.id).startsWith('sample-')) {
+      if (alreadySaved) await supabase.from('wishlists').delete().eq('user_id', customer.id).eq('product_id', product.id);
+      else { const { error } = await supabase.from('wishlists').insert({ user_id: customer.id, product_id: product.id }); if (error) setNotice('Could not save this item. Please try again.'); }
+    }
+    setNotice(alreadySaved ? 'Removed from your wishlist' : 'Saved to your wishlist');
     window.setTimeout(() => setNotice(''), 2600);
   }
 
-  function addToCart(product) {
-    setCart(current => {
-      const found = current.find(item => item.id === product.id);
-      return found
-        ? current.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
-        : [...current, { ...product, quantity: 1 }];
-    });
+  async function addToCart(product) {
+    const found = cart.find(item => item.id === product.id);
+    setCart(current => found ? current.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item) : [...current, { ...product, quantity: 1 }]);
+    if (supabase && customer && product.variantId) {
+      let { data: existingCart } = await supabase.from('carts').select('id').eq('user_id', customer.id).maybeSingle();
+      if (!existingCart) { const created = await supabase.from('carts').insert({ user_id: customer.id }).select('id').single(); existingCart=created.data; }
+      if (existingCart) {
+        const { data: row } = await supabase.from('cart_items').select('id,quantity').eq('cart_id', existingCart.id).eq('variant_id', product.variantId).maybeSingle();
+        if (row) await supabase.from('cart_items').update({ quantity: row.quantity + 1 }).eq('id', row.id);
+        else await supabase.from('cart_items').insert({ cart_id: existingCart.id, variant_id: product.variantId, quantity: 1 });
+      }
+    }
     setNotice(product.name + ' added to your bag');
     window.setTimeout(() => setNotice(''), 2600);
   }
+
+  async function submitAuth(event) {
+    event.preventDefault();
+    if (!supabase) { setNotice('Store accounts are not connected yet.'); return; }
+    setAuthBusy(true);
+    const result = authMode === 'signup'
+      ? await supabase.auth.signUp({ email: authEmail, password: authPassword })
+      : await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
+    setAuthBusy(false);
+    if (result.error) setNotice(result.error.message);
+    else if (authMode === 'signup' && !result.data.session) setNotice('Please check your email to confirm your account.');
+    else { setNotice('Welcome to QModest!'); setAccountOpen(false); setAuthPassword(''); }
+  }
+
+  async function signOut() { if (supabase) await supabase.auth.signOut(); setAccountOpen(false); setNotice('You have signed out.'); }
 
   return (
     <div className="site-shell">
@@ -94,9 +142,12 @@ export default function App() {
         <div className="header-actions">
           <button className="icon-button" aria-label="Search products" onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
           <button className="icon-button wishlist-header" aria-label="View wishlist" onClick={() => document.getElementById('wishlist')?.scrollIntoView({ behavior: 'smooth' })}><Heart /><span>{wishlist.length}</span></button>
+          <button className="icon-button account-button" aria-label="My account" onClick={() => setAccountOpen(!accountOpen)}><User /></button>
           <button className="bag-button" aria-label="Shopping bag" onClick={() => document.getElementById('bag-panel')?.scrollIntoView({ behavior: 'smooth' })}><ShoppingBag /><span>Bag ({cartCount})</span></button>
         </div>
       </header>
+
+      {accountOpen && <div className="account-panel"><button className="panel-close" onClick={()=>setAccountOpen(false)} aria-label="Close account"><X size={18}/></button>{customer ? <><p className="eyebrow">MY QMODEST ACCOUNT</p><h3>Welcome back</h3><p>{customer.email}</p><p>Your saved wishlist and shopping bag sync to this account.</p><button className="primary-button" onClick={signOut}><LogOut size={16}/> Sign out</button></> : <><p className="eyebrow">YOUR QMODEST ACCOUNT</p><h3>{authMode==='signin'?'Sign in':'Create an account'}</h3><form onSubmit={submitAuth}><label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" autoComplete={authMode==='signin'?'current-password':'new-password'} minLength={8} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 8 characters"/></label><button className="primary-button" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='signin'?'Sign in':'Create account'}</button></form><button className="account-switch" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?"New to QModest? Create an account":"Already have an account? Sign in"}</button></>}</div>}
 
       {searchOpen && <div className="search-bar"><Search size={18} /><input autoFocus placeholder="Search the collection..." value={search} onChange={e => setSearch(e.target.value)} /><button onClick={() => { setSearch(''); setSearchOpen(false); }} aria-label="Close search"><X size={18} /></button></div>}
 
