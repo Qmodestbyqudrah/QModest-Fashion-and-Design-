@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, Mail, User, LogOut } from 'lucide-react';
+import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, Mail, User, LogOut, ChevronLeft, ChevronRight, ImagePlus, Plus, SlidersHorizontal } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
 const categories = ['All pieces', 'Abayas', 'Hijabs', 'Niqabs', 'Jilbabs', 'Zuri outfits'];
@@ -29,6 +29,21 @@ export default function App() {
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedPhoto, setSelectedPhoto] = useState(0);
+  const [selectedSize, setSelectedSize] = useState('');
+  const [selectedColor, setSelectedColor] = useState('');
+  const [categoriesList, setCategoriesList] = useState([]);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminName, setAdminName] = useState('');
+  const [adminCategory, setAdminCategory] = useState('');
+  const [adminPrice, setAdminPrice] = useState('');
+  const [adminDescription, setAdminDescription] = useState('');
+  const [adminSizes, setAdminSizes] = useState('S, M, L, XL, XXL');
+  const [adminColors, setAdminColors] = useState('Black, Navy, Mocha');
+  const [adminPhotos, setAdminPhotos] = useState([]);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const isOwner = customer?.email?.toLowerCase() === 'qmodestbyqudrah@gmail.com';
 
   useEffect(() => {
     if (!supabase) return;
@@ -36,7 +51,7 @@ export default function App() {
     async function loadProducts() {
       const { data, error } = await supabase
         .from('products')
-        .select('id,name,category_id,short_description,description,base_price,is_featured,product_images(image_url,is_primary),categories(name),product_variants(id,price_adjustment,is_active)')
+        .select('id,name,category_id,short_description,description,base_price,is_featured,product_images(id,image_url,alt_text,sort_order,is_primary),categories(name),product_variants(id,size,color,price_adjustment,is_active)')
         .eq('is_active', true)
         .order('created_at', { ascending: false });
       if (!alive) return;
@@ -44,6 +59,8 @@ export default function App() {
         setProducts(data.map(p => ({
           id: p.id,
           variantId: p.product_variants?.find(v => v.is_active)?.id || null,
+          variants: (p.product_variants || []).filter(v => v.is_active),
+          images: (p.product_images || []).sort((a,b) => a.sort_order-b.sort_order).map(i => i.image_url),
           name: p.name,
           category: p.categories?.name || 'Collection',
           price: p.base_price,
@@ -55,6 +72,7 @@ export default function App() {
       setLoading(false);
     }
     loadProducts();
+    supabase.from('categories').select('id,name').eq('is_active',true).order('sort_order').then(({data})=>{if(data)setCategoriesList(data);});
     return () => { alive = false; };
   }, []);
 
@@ -111,6 +129,53 @@ export default function App() {
     window.setTimeout(() => setNotice(''), 2600);
   }
 
+  function openProduct(product) { setSelectedProduct(product); setSelectedPhoto(0); setSelectedSize(product.variants?.[0]?.size || ''); setSelectedColor(product.variants?.[0]?.color || ''); }
+
+  function chooseVariant() {
+    const variants = selectedProduct?.variants || [];
+    return variants.find(v => (v.size || '') === selectedSize && (v.color || '') === selectedColor) || variants.find(v => (v.size || '') === selectedSize) || variants.find(v => (v.color || '') === selectedColor) || variants[0] || null;
+  }
+
+  async function addSelectedToCart() {
+    if (selectedProduct?.variants?.length && !chooseVariant()) { setNotice('Please choose an available size and colour.'); return; }
+    const variant = chooseVariant();
+    await addToCart({ ...selectedProduct, variantId: variant?.id || selectedProduct.variantId || null, price: Number(selectedProduct.price) + Number(variant?.price_adjustment || 0), selectedSize, selectedColor });
+    setSelectedProduct(null);
+  }
+
+  async function createProduct(event) {
+    event.preventDefault();
+    if (!supabase || !isOwner) return;
+    if (!adminPhotos.length) { setNotice('Please select at least one product photo.'); return; }
+    setAdminBusy(true);
+    try {
+      const slug = adminName.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'') + '-' + Date.now().toString().slice(-6);
+      const { data: product, error } = await supabase.from('products').insert({ name:adminName.trim(), slug, category_id:adminCategory || null, short_description:adminDescription, description:adminDescription, base_price:Number(adminPrice), currency:'NGN', is_active:true, made_to_order:true }).select('id').single();
+      if (error) throw error;
+      const imageRows=[];
+      for (let i=0;i<adminPhotos.length;i++) {
+        const file=adminPhotos[i];
+        const ext=(file.name.split('.').pop() || 'jpg').toLowerCase();
+        const path=`${product.id}/${Date.now()}-${i}.${ext}`;
+        const {error:uploadError}=await supabase.storage.from('qmodest-products').upload(path,file,{contentType:file.type,upsert:false});
+        if(uploadError) throw uploadError;
+        const {data:urlData}=supabase.storage.from('qmodest-products').getPublicUrl(path);
+        imageRows.push({product_id:product.id,image_url:urlData.publicUrl,alt_text:adminName,sort_order:i,is_primary:i===0});
+      }
+      const {error:imageError}=await supabase.from('product_images').insert(imageRows);
+      if(imageError) throw imageError;
+      const sizes=adminSizes.split(',').map(x=>x.trim()).filter(Boolean);
+      const colors=adminColors.split(',').map(x=>x.trim()).filter(Boolean);
+      const variants=(sizes.length?sizes:['One size']).flatMap(size=>(colors.length?colors:['Default']).map(color=>({product_id:product.id,size,color,sku:`${slug}-${size}-${color}`.toLowerCase().replace(/[^a-z0-9]+/g,'-'),is_active:true})));
+      const {error:variantError}=await supabase.from('product_variants').insert(variants);
+      if(variantError) throw variantError;
+      setNotice('Product published with '+imageRows.length+' photos.'); setAdminName('');setAdminPrice('');setAdminDescription('');setAdminPhotos([]);setAdminOpen(false);
+      const {data}=await supabase.from('products').select('id,name,category_id,short_description,description,base_price,is_featured,product_images(id,image_url,alt_text,sort_order,is_primary),categories(name),product_variants(id,size,color,price_adjustment,is_active)').eq('id',product.id).single();
+      if(data)setProducts(current=>[{id:data.id,name:data.name,category:data.categories?.name||'Collection',price:data.base_price,description:data.short_description||data.description||'',image:data.product_images?.[0]?.image_url||'',images:data.product_images?.map(i=>i.image_url)||[],variants:data.product_variants||[],variantId:data.product_variants?.[0]?.id,tag:'New arrival'},...current.filter(p=>!String(p.id).startsWith('sample-'))]);
+    } catch(error) { setNotice(error.message || 'Could not publish product. Please try again.'); }
+    finally { setAdminBusy(false); }
+  }
+
   async function submitAuth(event) {
     event.preventDefault();
     if (!supabase) { setNotice('Store accounts are not connected yet.'); return; }
@@ -146,6 +211,7 @@ export default function App() {
           <a href="#story" onClick={() => setMenuOpen(false)}>Our story</a>
           <a href="#craft" onClick={() => setMenuOpen(false)}>Our craft</a>
           <a href="#contact" onClick={() => setMenuOpen(false)}>Contact</a>
+          {isOwner && <button className="nav-admin-link" onClick={() => {setAdminOpen(true);setMenuOpen(false);}}>Admin: Add product</button>}
         </nav>
         <div className="header-actions">
           <button className="icon-button" aria-label="Search products" onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
@@ -155,9 +221,13 @@ export default function App() {
         </div>
       </header>
 
+      {adminOpen && isOwner && <div className="admin-overlay"><section className="admin-product-panel"><button className="panel-close" onClick={()=>setAdminOpen(false)} aria-label="Close admin"><X/></button><p className="eyebrow">QMODEST OWNER STUDIO</p><h2>Add a new piece</h2><p className="admin-help">Upload up to 10 photos for one product tile. The first photo becomes the main storefront image.</p><form onSubmit={createProduct} className="admin-product-form"><label>Product title<input required value={adminName} onChange={e=>setAdminName(e.target.value)} placeholder="e.g. Zuri embroidered abaya"/></label><label>Category<select required value={adminCategory} onChange={e=>setAdminCategory(e.target.value)}><option value="">Choose category</option>{categoriesList.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (NGN)<input type="number" min="0" required value={adminPrice} onChange={e=>setAdminPrice(e.target.value)} placeholder="45000"/></label><label>Description<textarea required value={adminDescription} onChange={e=>setAdminDescription(e.target.value)} placeholder="Fabric, fit and details..."/></label><label>Sizes (separate with commas)<input value={adminSizes} onChange={e=>setAdminSizes(e.target.value)} placeholder="S, M, L, XL, XXL"/></label><label>Colours (separate with commas)<input value={adminColors} onChange={e=>setAdminColors(e.target.value)} placeholder="Black, Navy, Mocha"/></label><label className="photo-upload-label"><ImagePlus/> Upload product photos (up to 10)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e=>setAdminPhotos(Array.from(e.target.files||[]).slice(0,10))}/><small>{adminPhotos.length} of 10 photos selected</small></label>{adminPhotos.length>0 && <div className="admin-photo-preview">{adminPhotos.map((file,i)=><img key={i} src={URL.createObjectURL(file)} alt={`Selected product ${i+1}`}/>)}</div>}<button className="primary-button" type="submit" disabled={adminBusy}>{adminBusy?'Uploading product…':'Publish product'} <ArrowRight size={16}/></button></form></section></div>}
+
       {accountOpen && <div className="account-panel"><button className="panel-close" onClick={()=>setAccountOpen(false)} aria-label="Close account"><X size={18}/></button>{customer ? <><p className="eyebrow">MY QMODEST ACCOUNT</p><h3>Welcome back</h3><p>{customer.email}</p><p>Your saved wishlist and shopping bag sync to this account.</p><button className="primary-button" onClick={signOut}><LogOut size={16}/> Sign out</button></> : <><p className="eyebrow">YOUR QMODEST ACCOUNT</p><h3>{authMode==='signin'?'Sign in':'Create an account'}</h3><form onSubmit={submitAuth}><label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" autoComplete={authMode==='signin'?'current-password':'new-password'} minLength={8} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 8 characters"/></label><button className="primary-button" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='signin'?'Sign in':'Create account'}</button></form><button className="account-switch" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?"New to QModest? Create an account":"Already have an account? Sign in"}</button></>}</div>}
 
       {searchOpen && <div className="search-bar"><Search size={18} /><input autoFocus placeholder="Search the collection..." value={search} onChange={e => setSearch(e.target.value)} /><button onClick={() => { setSearch(''); setSearchOpen(false); }} aria-label="Close search"><X size={18} /></button></div>}
+
+      {selectedProduct && <div className="product-modal-backdrop" onClick={()=>setSelectedProduct(null)}><section className="product-detail-modal" role="dialog" aria-modal="true" aria-label={`${selectedProduct.name} details`} onClick={e=>e.stopPropagation()}><button className="panel-close" onClick={()=>setSelectedProduct(null)} aria-label="Close product details"><X/></button><div className="detail-gallery"><div className="detail-main-photo">{(selectedProduct.images?.length ? selectedProduct.images : [selectedProduct.image]).filter(Boolean).length ? <img src={(selectedProduct.images?.length ? selectedProduct.images : [selectedProduct.image]).filter(Boolean)[selectedPhoto] || selectedProduct.image} alt={selectedProduct.name}/> : <div className="image-placeholder">QMODEST</div>}<span className="gallery-count">{Math.min(selectedPhoto+1,Math.max(1,selectedProduct.images?.length||1))} / {Math.max(1,selectedProduct.images?.length||1)}</span></div>{(selectedProduct.images?.length>1) && <div className="detail-thumbnails">{selectedProduct.images.slice(0,10).map((src,i)=><button className={selectedPhoto===i?'active':''} key={src+i} onClick={()=>setSelectedPhoto(i)}><img src={src} alt={`${selectedProduct.name} photo ${i+1}`}/></button>)}</div>}</div><div className="detail-copy"><p className="eyebrow">{selectedProduct.category}</p><h2>{selectedProduct.name}</h2><strong className="detail-price">{money(Number(selectedProduct.price)+Number(chooseVariant()?.price_adjustment||0))}</strong><p>{selectedProduct.description}</p>{selectedProduct.variants?.length>0 && <><div className="variant-group"><span>Size</span><div>{[...new Set(selectedProduct.variants.map(v=>v.size).filter(Boolean))].map(size=><button className={selectedSize===size?'selected':''} key={size} onClick={()=>setSelectedSize(size)}>{size}</button>)}</div></div><div className="variant-group"><span>Colour</span><div>{[...new Set(selectedProduct.variants.map(v=>v.color).filter(Boolean))].map(color=><button className={selectedColor===color?'selected':''} key={color} onClick={()=>setSelectedColor(color)}>{color}</button>)}</div></div></>}<button className="primary-button detail-add-button" onClick={addSelectedToCart}>Add to bag <ShoppingBag size={16}/></button><button className="detail-wishlist" onClick={()=>toggleWishlist(selectedProduct)}><Heart size={16}/> Save to wishlist</button><p className="detail-note">Need help with sizing? Contact us at qmodestbyqudrah@gmail.com.</p></div></section></div>}
 
       <main>
         <section className="hero">
@@ -184,8 +254,8 @@ export default function App() {
           <div className="category-row">{categories.map(category => <button key={category} className={activeCategory === category ? 'category active' : 'category'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
           {loading && <p className="loading-text">Bringing the collection together...</p>}
           <div className="product-grid">{filtered.map((product, index) => <article className="product-card" key={product.id}>
-            <div className="product-image">{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="product-tag">{product.tag}</span><button className={wishlist.some(item => item.id === product.id) ? 'wishlist-toggle saved' : 'wishlist-toggle'} aria-label={wishlist.some(item => item.id === product.id) ? 'Remove from wishlist' : 'Add to wishlist'} onClick={() => toggleWishlist(product)}><Heart size={18} fill={wishlist.some(item => item.id === product.id) ? 'currentColor' : 'none'} /></button><button className="quick-add" onClick={() => addToCart(product)}>Add to bag <ArrowRight size={15} /></button></div>
-            <div className="product-info"><div><p className="product-category">{product.category}</p><h3>{product.name}</h3><p className="product-description">{product.description}</p></div><strong>{money(product.price)}</strong></div>
+            <div className="product-image" onClick={() => openProduct(product)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openProduct(product);}}} aria-label={`View ${product.name} details`}>{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="view-details-hint">View details</span><span className="product-tag">{product.tag}</span><button className={wishlist.some(item => item.id === product.id) ? 'wishlist-toggle saved' : 'wishlist-toggle'} aria-label={wishlist.some(item => item.id === product.id) ? 'Remove from wishlist' : 'Add to wishlist'} onClick={() => toggleWishlist(product)}><Heart size={18} fill={wishlist.some(item => item.id === product.id) ? 'currentColor' : 'none'} /></button><button className="quick-add" onClick={() => addToCart(product)}>Add to bag <ArrowRight size={15} /></button></div>
+            <div className="product-info"><div><p className="product-category">{product.category}</p><h3><button className="product-title-button" onClick={()=>openProduct(product)}>{product.name}</button></h3><p className="product-description">{product.description}</p></div><strong>{money(product.price)}</strong></div>
           </article>)}</div>
           {!filtered.length && <p className="empty-state">No pieces found. Try another category or search.</p>}
           <p className="collection-footnote">Showing {filtered.length} {filtered.length === 1 ? 'piece' : 'pieces'} from the collection</p>
