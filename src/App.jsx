@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, Mail, ChevronDown } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
