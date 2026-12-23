@@ -43,6 +43,12 @@ export default function App() {
   const [adminColors, setAdminColors] = useState('Black, Navy, Mocha');
   const [adminPhotos, setAdminPhotos] = useState([]);
   const [adminBusy, setAdminBusy] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [delivery, setDelivery] = useState({recipient_name:'',phone:'',address_line1:'',address_line2:'',city:'',state:'',postal_code:'',country:'Nigeria'});
+  const [customerNote, setCustomerNote] = useState('');
+  const [orderConfirmation, setOrderConfirmation] = useState('');
+
   const isOwner = customer?.email?.toLowerCase() === 'qmodestbyqudrah@gmail.com';
 
   useEffect(() => {
@@ -193,6 +199,51 @@ export default function App() {
 
   async function signOut() { if (supabase) await supabase.auth.signOut(); setAccountOpen(false); setNotice('You have signed out.'); }
 
+  async function startCheckout(event) {
+    event.preventDefault();
+    if (!customer) { setCheckoutOpen(false); setAccountOpen(true); setNotice('Please sign in or create an account before checkout.'); return; }
+    if (!supabase) { setNotice('Store connection is unavailable. Please try again later.'); return; }
+    if (cart.some(item => !item.variantId || String(item.id).startsWith('sample-'))) {
+      setNotice('Please shop from the live product collection. Preview products cannot be checked out.');
+      return;
+    }
+    setCheckoutBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('paystack-checkout', {
+        body: { action:'initialize', items:cart.map(item=>({variant_id:item.variantId,quantity:item.quantity})), address:delivery, customer_note:customerNote }
+      });
+      if (error) throw error;
+      if (!data?.authorization_url) throw new Error(data?.error || 'Could not start Paystack checkout.');
+      window.location.assign(data.authorization_url);
+    } catch (error) {
+      setNotice(error.message || 'Checkout could not start. Please try again.');
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!supabase || !customer) return;
+    const reference = new URLSearchParams(window.location.search).get('reference');
+    if (!reference || !reference.startsWith('qm_')) return;
+    let active = true;
+    (async () => {
+      const { data, error } = await supabase.functions.invoke('paystack-checkout', { body:{action:'verify',reference} });
+      if (!active) return;
+      if (!error && data?.paid) {
+        setOrderConfirmation(data.order_number || 'Your order');
+        setCart([]);
+        const { data: existingCart } = await supabase.from('carts').select('id').eq('user_id',customer.id).maybeSingle();
+        if (existingCart) await supabase.from('cart_items').delete().eq('cart_id',existingCart.id);
+        setNotice('Payment confirmed. Thank you for shopping with QModest!');
+      } else {
+        setNotice(data?.message || error?.message || 'We could not confirm your payment yet. Please contact QModest before paying again.');
+      }
+      window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+    })();
+    return () => { active = false; };
+  }, [customer]);
+
+
   async function removeCartItem(item) {
     setCart(current => current.filter(p => !(p.id === item.id && (p.variantId || null) === (item.variantId || null))));
     if (supabase && customer && item.variantId) {
@@ -223,6 +274,8 @@ export default function App() {
         </div>
       </header>
 
+      {checkoutOpen && <div className="admin-overlay"><section className="admin-product-panel checkout-panel"><button className="panel-close" onClick={()=>setCheckoutOpen(false)} aria-label="Close checkout"><X/></button><p className="eyebrow">SECURE QMODEST CHECKOUT</p><h2>Delivery details</h2><p className="admin-help">Your order total is {money(cartTotal)}. Pay securely through Paystack. QModest will confirm delivery arrangements separately.</p><form className="admin-product-form" onSubmit={startCheckout}><label>Recipient name<input required value={delivery.recipient_name} onChange={e=>setDelivery({...delivery,recipient_name:e.target.value})}/></label><label>Phone number<input required type="tel" value={delivery.phone} onChange={e=>setDelivery({...delivery,phone:e.target.value})} placeholder="080..."/></label><label>Address<input required value={delivery.address_line1} onChange={e=>setDelivery({...delivery,address_line1:e.target.value})} placeholder="House number and street"/></label><label>Apartment / landmark (optional)<input value={delivery.address_line2} onChange={e=>setDelivery({...delivery,address_line2:e.target.value})}/></label><label>City<input required value={delivery.city} onChange={e=>setDelivery({...delivery,city:e.target.value})}/></label><label>State<input required value={delivery.state} onChange={e=>setDelivery({...delivery,state:e.target.value})}/></label><label>Country<input required value={delivery.country} onChange={e=>setDelivery({...delivery,country:e.target.value})}/></label><label>Order note (optional)<textarea value={customerNote} onChange={e=>setCustomerNote(e.target.value)} placeholder="Any delivery instructions?"/></label><div className="bag-total"><span>Total to pay</span><strong>{money(cartTotal)}</strong></div><button className="primary-button" type="submit" disabled={checkoutBusy}>{checkoutBusy?'Connecting to Paystack…':'Pay securely with Paystack'} <ArrowRight size={16}/></button></form></section></div>}
+      {orderConfirmation && <div className="admin-overlay"><section className="admin-product-panel"><p className="eyebrow">PAYMENT CONFIRMED</p><h2>Thank you for your order.</h2><p>Your QModest order number is <strong>{orderConfirmation}</strong>.</p><button className="primary-button" onClick={()=>{setOrderConfirmation('');setCheckoutOpen(false);}}>Continue shopping</button></section></div>}
       {adminOpen && isOwner && <div className="admin-overlay"><section className="admin-product-panel"><button className="panel-close" onClick={()=>setAdminOpen(false)} aria-label="Close admin"><X/></button><p className="eyebrow">QMODEST OWNER STUDIO</p><h2>Add a new piece</h2><p className="admin-help">Upload up to 10 photos for one product tile. The first photo becomes the main storefront image.</p><form onSubmit={createProduct} className="admin-product-form"><label>Product title<input required value={adminName} onChange={e=>setAdminName(e.target.value)} placeholder="e.g. Zuri embroidered abaya"/></label><label>Category<select required value={adminCategory} onChange={e=>setAdminCategory(e.target.value)}><option value="">Choose category</option>{categoriesList.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (NGN)<input type="number" min="0" required value={adminPrice} onChange={e=>setAdminPrice(e.target.value)} placeholder="45000"/></label><label>Description<textarea required value={adminDescription} onChange={e=>setAdminDescription(e.target.value)} placeholder="Fabric, fit and details..."/></label><label>Sizes (separate with commas)<input value={adminSizes} onChange={e=>setAdminSizes(e.target.value)} placeholder="S, M, L, XL, XXL"/></label><label>Colours (separate with commas)<input value={adminColors} onChange={e=>setAdminColors(e.target.value)} placeholder="Black, Navy, Mocha"/></label><label className="photo-upload-label"><ImagePlus/> Upload product photos (up to 10)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e=>setAdminPhotos(Array.from(e.target.files||[]).slice(0,10))}/><small>{adminPhotos.length} of 10 photos selected</small></label>{adminPhotos.length>0 && <div className="admin-photo-preview">{adminPhotos.map((file,i)=><img key={i} src={URL.createObjectURL(file)} alt={`Selected product ${i+1}`}/>)}</div>}<button className="primary-button" type="submit" disabled={adminBusy}>{adminBusy?'Uploading product…':'Publish product'} <ArrowRight size={16}/></button></form></section></div>}
 
       {accountOpen && <div className="account-panel"><button className="panel-close" onClick={()=>setAccountOpen(false)} aria-label="Close account"><X size={18}/></button>{customer ? <><p className="eyebrow">MY QMODEST ACCOUNT</p><h3>Welcome back</h3><p>{customer.email}</p><p>Your saved wishlist and shopping bag sync to this account.</p><button className="primary-button" onClick={signOut}><LogOut size={16}/> Sign out</button></> : <><p className="eyebrow">YOUR QMODEST ACCOUNT</p><h3>{authMode==='signin'?'Sign in':'Create an account'}</h3><form onSubmit={submitAuth}><label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" autoComplete={authMode==='signin'?'current-password':'new-password'} minLength={8} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 8 characters"/></label><button className="primary-button" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='signin'?'Sign in':'Create account'}</button></form><button className="account-switch" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?"New to QModest? Create an account":"Already have an account? Sign in"}</button></>}</div>}
@@ -272,7 +325,7 @@ export default function App() {
 
         <section className="wishlist-section section-pad" id="wishlist"><div><p className="eyebrow">SAVED FOR LATER</p><h2>Your wishlist</h2></div>{wishlist.length ? <div className="wishlist-grid">{wishlist.map(item => <article className="wishlist-item" key={item.id}>{item.image ? <img src={item.image} alt={item.name} /> : <div className="image-placeholder">QMODEST</div>}<div><strong>{item.name}</strong><span>{money(item.price)}</span><button onClick={() => addToCart(item)}>Add to bag</button><button onClick={() => toggleWishlist(item)}>Remove</button></div></article>)}</div> : <p className="empty-bag">Save the pieces you love here and come back to them anytime.</p>}</section>
 
-        <section className="bag-section section-pad" id="bag-panel"><div><p className="eyebrow">YOUR SELECTION</p><h2>Your shopping bag</h2></div>{cart.length ? <div className="bag-content">{cart.map(item => <div className="bag-item" key={`${item.id}-${item.variantId||'default'}`}><div><strong>{item.name}</strong><span>{[item.selectedSize,item.selectedColor].filter(Boolean).join(' · ')} {money(item.price)} × {item.quantity}</span></div><strong>{money(item.price * item.quantity)}</strong><button onClick={() => removeCartItem(item)}>Remove</button></div>)}<div className="bag-total"><span>Subtotal</span><strong>{money(cartTotal)}</strong></div><p className="checkout-note">Checkout will be available once store payments and delivery settings are configured.</p><button className="primary-button" onClick={() => setNotice('Online checkout is being set up. Please contact us to place an order for now.')}>Continue to checkout <ArrowRight size={17} /></button></div> : <p className="empty-bag">Your bag is waiting for something lovely.</p>}</section>
+        <section className="bag-section section-pad" id="bag-panel"><div><p className="eyebrow">YOUR SELECTION</p><h2>Your shopping bag</h2></div>{cart.length ? <div className="bag-content">{cart.map(item => <div className="bag-item" key={`${item.id}-${item.variantId||'default'}`}><div><strong>{item.name}</strong><span>{[item.selectedSize,item.selectedColor].filter(Boolean).join(' · ')} {money(item.price)} × {item.quantity}</span></div><strong>{money(item.price * item.quantity)}</strong><button onClick={() => removeCartItem(item)}>Remove</button></div>)}<div className="bag-total"><span>Subtotal</span><strong>{money(cartTotal)}</strong></div><p className="checkout-note">Secure checkout with Paystack. Sign in is required. Delivery fee and dispatch details will be confirmed by QModest separately.</p><button className="primary-button" onClick={() => { if(!customer){setAccountOpen(true);setNotice('Please sign in before checkout.');} else setCheckoutOpen(true); }}>Continue to checkout <ArrowRight size={17} /></button></div> : <p className="empty-bag">Your bag is waiting for something lovely.</p>}</section>
       </main>
 
       <footer id="contact"><div className="footer-main"><div><a className="brand-logo footer-brand-logo" href="#"><img src="/qmodest-logo.svg" alt="Q-Modest Fashion and Design" /></a><p>Modest fashion, beautifully made.</p></div><div className="footer-links"><p className="eyebrow">EXPLORE</p><a href="#shop">Shop collection</a><a href="#story">Our story</a><a href="#craft">Our promise</a></div><div className="footer-links"><p className="eyebrow">SAY HELLO</p><a href="mailto:qmodestbyqudrah@gmail.com"><Mail size={15} /> qmodestbyqudrah@gmail.com</a><a href="https://www.instagram.com/" target="_blank" rel="noreferrer"><Instagram size={15} /> Instagram</a></div><div className="newsletter"><p className="eyebrow">A NOTE FROM QMODEST</p><p>New collections and thoughtful updates, occasionally.</p><a href="mailto:qmodestbyqudrah@gmail.com?subject=QModest%20updates">Stay in touch <ArrowRight size={15} /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Qudrah Modest Fashion and Design</span><span>Made with intention.</span></div></footer>
