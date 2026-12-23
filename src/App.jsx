@@ -1,0 +1,138 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Search, ShoppingBag, Menu, X, Heart, Instagram, Mail, ChevronDown } from 'lucide-react';
+import { supabase } from './lib/supabase';
+
+const categories = ['All pieces', 'Abayas', 'Hijabs', 'Niqabs', 'Jilbabs', 'Zuri outfits'];
+
+const starterProducts = [
+  { id: 'sample-1', name: 'The Everyday Abaya', category: 'Abayas', price: 28500, description: 'A graceful essential for effortless everyday elegance.', image: 'https://images.unsplash.com/photo-1585487000160-6ebcfbew7a1?auto=format&fit=crop&w=900&q=85', tag: 'Bestseller' },
+  { id: 'sample-2', name: 'Soft Drape Hijab', category: 'Hijabs', price: 8500, description: 'Beautifully soft with an easy, flattering drape.', image: 'https://images.unsplash.com/photo-1603217192097-13c306522271?auto=format&fit=crop&w=900&q=85', tag: 'Everyday favourite' },
+  { id: 'sample-3', name: 'The Grace Jilbab', category: 'Jilbabs', price: 32000, description: 'Comfortable coverage with a refined silhouette.', image: 'https://images.unsplash.com/photo-1590736969955-71cc94901144?auto=format&fit=crop&w=900&q=85', tag: 'Made with care' },
+  { id: 'sample-4', name: 'Zuri Occasion Set', category: 'Zuri outfits', price: 45000, description: 'A distinctive look for moments worth remembering.', image: 'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=900&q=85', tag: 'New collection' }
+];
+
+const money = value => new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(Number(value || 0));
+
+export default function App() {
+  const [products, setProducts] = useState(starterProducts);
+  const [activeCategory, setActiveCategory] = useState('All pieces');
+  const [cart, setCart] = useState([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(Boolean(supabase));
+
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    async function loadProducts() {
+      const { data, error } = await supabase
+        .from('products')
+        .select('id,name,category_id,short_description,description,base_price,is_featured,product_images(image_url,is_primary),categories(name)')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
+      if (!alive) return;
+      if (!error && data?.length) {
+        setProducts(data.map(p => ({
+          id: p.id,
+          name: p.name,
+          category: p.categories?.name || 'Collection',
+          price: p.base_price,
+          description: p.short_description || p.description || 'Thoughtfully made modest fashion.',
+          image: p.product_images?.find(i => i.is_primary)?.image_url || p.product_images?.[0]?.image_url || '',
+          tag: p.is_featured ? 'Featured' : 'Made with care'
+        })));
+      }
+      setLoading(false);
+    }
+    loadProducts();
+    return () => { alive = false; };
+  }, []);
+
+  const filtered = useMemo(() => products.filter(p =>
+    (activeCategory === 'All pieces' || p.category?.toLowerCase() === activeCategory.toLowerCase()) &&
+    (p.name.toLowerCase().includes(search.toLowerCase()) || p.description.toLowerCase().includes(search.toLowerCase()))
+  ), [products, activeCategory, search]);
+
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+  function addToCart(product) {
+    setCart(current => {
+      const found = current.find(item => item.id === product.id);
+      return found
+        ? current.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
+        : [...current, { ...product, quantity: 1 }];
+    });
+    setNotice(product.name + ' added to your bag');
+    window.setTimeout(() => setNotice(''), 2600);
+  }
+
+  return (
+    <div className="site-shell">
+      <div className="announcement">A little more grace in every day <span>·</span> Welcome to QModest</div>
+      <header className="header">
+        <button className="icon-button mobile-menu" aria-label="Open menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
+        <a className="wordmark" href="#" aria-label="QModest home">Q<span>MODEST</span><small>FASHION & DESIGN</small></a>
+        <nav className={menuOpen ? 'nav nav-open' : 'nav'}>
+          <a href="#shop" onClick={() => setMenuOpen(false)}>Shop</a>
+          <a href="#story" onClick={() => setMenuOpen(false)}>Our story</a>
+          <a href="#craft" onClick={() => setMenuOpen(false)}>Our craft</a>
+          <a href="#contact" onClick={() => setMenuOpen(false)}>Contact</a>
+        </nav>
+        <div className="header-actions">
+          <button className="icon-button" aria-label="Search products" onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
+          <button className="bag-button" aria-label="Shopping bag" onClick={() => document.getElementById('bag-panel')?.scrollIntoView({ behavior: 'smooth' })}><ShoppingBag /><span>Bag ({cartCount})</span></button>
+        </div>
+      </header>
+
+      {searchOpen && <div className="search-bar"><Search size={18} /><input autoFocus placeholder="Search the collection..." value={search} onChange={e => setSearch(e.target.value)} /><button onClick={() => { setSearch(''); setSearchOpen(false); }} aria-label="Close search"><X size={18} /></button></div>}
+
+      <main>
+        <section className="hero">
+          <div className="hero-copy">
+            <p className="eyebrow">MODESTY, WITH A MODERN SOUL</p>
+            <h1>Elegance in<br /><em>every layer.</em></h1>
+            <p className="hero-description">Thoughtfully designed modest fashion that lets you feel comfortable, confident and beautifully yourself.</p>
+            <a className="primary-button" href="#shop">Explore the collection <ArrowRight size={17} /></a>
+            <div className="hero-note"><span className="note-line"></span> Made with intention. Worn with confidence.</div>
+          </div>
+          <div className="hero-image-wrap">
+            <img src="https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=1200&q=90" alt="Elegant neutral modest fashion editorial" />
+            <div className="image-caption"><span>THE ART OF MODEST DRESS</span><span>01 / QMODEST</span></div>
+          </div>
+          <div className="hero-vertical">QUDRAH MODEST FASHION AND DESIGN</div>
+        </section>
+
+        <section className="values-strip">
+          <div><span>01</span><p>Thoughtful design</p></div><div><span>02</span><p>Comfort in every detail</p></div><div><span>03</span><p>Made with care</p></div>
+        </section>
+
+        <section className="shop-section section-pad" id="shop">
+          <div className="section-heading"><div><p className="eyebrow">THE QMODEST EDIT</p><h2>Pieces to live <em>beautifully.</em></h2></div><p className="section-intro">Discover considered essentials and distinctive pieces, created for a wardrobe that feels like you.</p></div>
+          <div className="category-row">{categories.map(category => <button key={category} className={activeCategory === category ? 'category active' : 'category'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
+          {loading && <p className="loading-text">Bringing the collection together...</p>}
+          <div className="product-grid">{filtered.map((product, index) => <article className="product-card" key={product.id}>
+            <div className="product-image">{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="product-tag">{product.tag}</span><button className="quick-add" onClick={() => addToCart(product)}>Add to bag <ArrowRight size={15} /></button></div>
+            <div className="product-info"><div><p className="product-category">{product.category}</p><h3>{product.name}</h3><p className="product-description">{product.description}</p></div><strong>{money(product.price)}</strong></div>
+          </article>)}</div>
+          {!filtered.length && <p className="empty-state">No pieces found. Try another category or search.</p>}
+          <p className="collection-footnote">Showing {filtered.length} {filtered.length === 1 ? 'piece' : 'pieces'} from the collection</p>
+        </section>
+
+        <section className="story-section" id="story">
+          <div className="story-image"><img src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1100&q=85" alt="Fashion garments and textures" /></div>
+          <div className="story-copy"><p className="eyebrow">A NOTE FROM THE FOUNDER</p><h2>Clothing that honours <em>who you are.</em></h2><p>QModest was born from a love for modest fashion and the beauty of thoughtful details. We believe getting dressed can be an expression of grace, confidence and individuality.</p><p>From everyday essentials to special pieces, each design is guided by a simple idea: modesty can be beautiful, modern and entirely your own.</p><a className="text-link" href="#contact">Get to know QModest <ArrowRight size={16} /></a></div>
+        </section>
+
+        <section className="craft-section section-pad" id="craft"><p className="eyebrow">THE QMODEST PROMISE</p><h2>Designed with care.<br /><em>Chosen with intention.</em></h2><p>We are building a thoughtful collection of modest essentials and statement pieces, with attention to the little details that make a difference.</p><a className="primary-button dark-button" href="#shop">Find your piece <ArrowRight size={17} /></a></section>
+
+        <section className="bag-section section-pad" id="bag-panel"><div><p className="eyebrow">YOUR SELECTION</p><h2>Your shopping bag</h2></div>{cart.length ? <div className="bag-content">{cart.map(item => <div className="bag-item" key={item.id}><div><strong>{item.name}</strong><span>{money(item.price)} × {item.quantity}</span></div><strong>{money(item.price * item.quantity)}</strong><button onClick={() => setCart(cart.filter(p => p.id !== item.id))}>Remove</button></div>)}<div className="bag-total"><span>Subtotal</span><strong>{money(cartTotal)}</strong></div><p className="checkout-note">Checkout will be available once store payments and delivery settings are configured.</p><button className="primary-button" onClick={() => setNotice('Online checkout is being set up. Please contact us to place an order for now.')}>Continue to checkout <ArrowRight size={17} /></button></div> : <p className="empty-bag">Your bag is waiting for something lovely.</p>}</section>
+      </main>
+
+      <footer id="contact"><div className="footer-main"><div><a className="wordmark footer-logo" href="#">Q<span>MODEST</span><small>FASHION & DESIGN</small></a><p>Modest fashion, beautifully made.</p></div><div className="footer-links"><p className="eyebrow">EXPLORE</p><a href="#shop">Shop collection</a><a href="#story">Our story</a><a href="#craft">Our promise</a></div><div className="footer-links"><p className="eyebrow">SAY HELLO</p><a href="mailto:hello@qmodest.com"><Mail size={15} /> Email us</a><a href="https://www.instagram.com/" target="_blank" rel="noreferrer"><Instagram size={15} /> Instagram</a></div><div className="newsletter"><p className="eyebrow">A NOTE FROM QMODEST</p><p>New collections and thoughtful updates, occasionally.</p><a href="mailto:hello@qmodest.com?subject=QModest%20updates">Stay in touch <ArrowRight size={15} /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Qudrah Modest Fashion and Design</span><span>Made with intention.</span></div></footer>
+      {notice && <div className="toast" role="status">{notice}</div>}
+    </div>
+  );
+}
