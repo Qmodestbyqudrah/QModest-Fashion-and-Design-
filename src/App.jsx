@@ -126,6 +126,14 @@ export default function App() {
 
   async function signOut() { if (supabase) await supabase.auth.signOut(); setAccountOpen(false); setNotice('You have signed out.'); }
 
+  async function removeCartItem(item) {
+    setCart(current => current.filter(p => p.id !== item.id));
+    if (supabase && customer && item.variantId) {
+      const { data: existingCart } = await supabase.from('carts').select('id').eq('user_id', customer.id).maybeSingle();
+      if (existingCart) await supabase.from('cart_items').delete().eq('cart_id', existingCart.id).eq('variant_id', item.variantId);
+    }
+  }
+
   return (
     <div className="site-shell">
       <div className="announcement">A little more grace in every day <span>·</span> Welcome to QModest</div>
@@ -192,7 +200,7 @@ export default function App() {
 
         <section className="wishlist-section section-pad" id="wishlist"><div><p className="eyebrow">SAVED FOR LATER</p><h2>Your wishlist</h2></div>{wishlist.length ? <div className="wishlist-grid">{wishlist.map(item => <article className="wishlist-item" key={item.id}>{item.image ? <img src={item.image} alt={item.name} /> : <div className="image-placeholder">QMODEST</div>}<div><strong>{item.name}</strong><span>{money(item.price)}</span><button onClick={() => addToCart(item)}>Add to bag</button><button onClick={() => toggleWishlist(item)}>Remove</button></div></article>)}</div> : <p className="empty-bag">Save the pieces you love here and come back to them anytime.</p>}</section>
 
-        <section className="bag-section section-pad" id="bag-panel"><div><p className="eyebrow">YOUR SELECTION</p><h2>Your shopping bag</h2></div>{cart.length ? <div className="bag-content">{cart.map(item => <div className="bag-item" key={item.id}><div><strong>{item.name}</strong><span>{money(item.price)} × {item.quantity}</span></div><strong>{money(item.price * item.quantity)}</strong><button onClick={() => setCart(cart.filter(p => p.id !== item.id))}>Remove</button></div>)}<div className="bag-total"><span>Subtotal</span><strong>{money(cartTotal)}</strong></div><p className="checkout-note">Checkout will be available once store payments and delivery settings are configured.</p><button className="primary-button" onClick={() => setNotice('Online checkout is being set up. Please contact us to place an order for now.')}>Continue to checkout <ArrowRight size={17} /></button></div> : <p className="empty-bag">Your bag is waiting for something lovely.</p>}</section>
+        <section className="bag-section section-pad" id="bag-panel"><div><p className="eyebrow">YOUR SELECTION</p><h2>Your shopping bag</h2></div>{cart.length ? <div className="bag-content">{cart.map(item => <div className="bag-item" key={item.id}><div><strong>{item.name}</strong><span>{money(item.price)} × {item.quantity}</span></div><strong>{money(item.price * item.quantity)}</strong><button onClick={() => removeCartItem(item)}>Remove</button></div>)}<div className="bag-total"><span>Subtotal</span><strong>{money(cartTotal)}</strong></div><p className="checkout-note">Checkout will be available once store payments and delivery settings are configured.</p><button className="primary-button" onClick={() => setNotice('Online checkout is being set up. Please contact us to place an order for now.')}>Continue to checkout <ArrowRight size={17} /></button></div> : <p className="empty-bag">Your bag is waiting for something lovely.</p>}</section>
       </main>
 
       <footer id="contact"><div className="footer-main"><div><a className="brand-logo footer-brand-logo" href="#"><img src="/qmodest-logo.svg" alt="Q-Modest Fashion and Design" /></a><p>Modest fashion, beautifully made.</p></div><div className="footer-links"><p className="eyebrow">EXPLORE</p><a href="#shop">Shop collection</a><a href="#story">Our story</a><a href="#craft">Our promise</a></div><div className="footer-links"><p className="eyebrow">SAY HELLO</p><a href="mailto:qmodestbyqudrah@gmail.com"><Mail size={15} /> qmodestbyqudrah@gmail.com</a><a href="https://www.instagram.com/" target="_blank" rel="noreferrer"><Instagram size={15} /> Instagram</a></div><div className="newsletter"><p className="eyebrow">A NOTE FROM QMODEST</p><p>New collections and thoughtful updates, occasionally.</p><a href="mailto:qmodestbyqudrah@gmail.com?subject=QModest%20updates">Stay in touch <ArrowRight size={15} /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Qudrah Modest Fashion and Design</span><span>Made with intention.</span></div></footer>
