@@ -94,6 +94,8 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
+  const categoryOptions = categoriesList.length ? ['All pieces', ...categoriesList.map(c => c.name)] : categories;
+
   const filtered = useMemo(() => products.filter(p =>
     (activeCategory === 'All pieces' || p.category?.toLowerCase() === activeCategory.toLowerCase()) &&
     (p.name.toLowerCase().includes(search.toLowerCase()) || p.description.toLowerCase().includes(search.toLowerCase()))
@@ -133,7 +135,7 @@ export default function App() {
 
   function chooseVariant() {
     const variants = selectedProduct?.variants || [];
-    return variants.find(v => (v.size || '') === selectedSize && (v.color || '') === selectedColor) || variants.find(v => (v.size || '') === selectedSize) || variants.find(v => (v.color || '') === selectedColor) || variants[0] || null;
+    return variants.find(v => (v.size || '') === selectedSize && (v.color || '') === selectedColor) || null;
   }
 
   async function addSelectedToCart() {
@@ -251,10 +253,10 @@ export default function App() {
 
         <section className="shop-section section-pad" id="shop">
           <div className="section-heading"><div><p className="eyebrow">THE QMODEST EDIT</p><h2>Pieces to live <em>beautifully.</em></h2></div><p className="section-intro">Discover considered essentials and distinctive pieces, created for a wardrobe that feels like you.</p></div>
-          <div className="category-row">{categories.map(category => <button key={category} className={activeCategory === category ? 'category active' : 'category'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
+          <div className="category-row">{categoryOptions.map(category => <button key={category} className={activeCategory === category ? 'category active' : 'category'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
           {loading && <p className="loading-text">Bringing the collection together...</p>}
           <div className="product-grid">{filtered.map((product, index) => <article className="product-card" key={product.id}>
-            <div className="product-image" onClick={() => openProduct(product)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openProduct(product);}}} aria-label={`View ${product.name} details`}>{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="view-details-hint">View details</span><span className="product-tag">{product.tag}</span><button className={wishlist.some(item => item.id === product.id) ? 'wishlist-toggle saved' : 'wishlist-toggle'} aria-label={wishlist.some(item => item.id === product.id) ? 'Remove from wishlist' : 'Add to wishlist'} onClick={() => toggleWishlist(product)}><Heart size={18} fill={wishlist.some(item => item.id === product.id) ? 'currentColor' : 'none'} /></button><button className="quick-add" onClick={() => addToCart(product)}>Add to bag <ArrowRight size={15} /></button></div>
+            <div className="product-image" onClick={() => openProduct(product)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openProduct(product);}}} aria-label={`View ${product.name} details`}>{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="view-details-hint">View details</span><span className="product-tag">{product.tag}</span><button className={wishlist.some(item => item.id === product.id) ? 'wishlist-toggle saved' : 'wishlist-toggle'} aria-label={wishlist.some(item => item.id === product.id) ? 'Remove from wishlist' : 'Add to wishlist'} onClick={e => {e.stopPropagation(); toggleWishlist(product);}}><Heart size={18} fill={wishlist.some(item => item.id === product.id) ? 'currentColor' : 'none'} /></button><button className="quick-add" onClick={e => {e.stopPropagation(); product.variants?.length ? openProduct(product) : addToCart(product);}}>{product.variants?.length ? 'Choose options' : 'Add to bag'} <ArrowRight size={15} /></button></div>
             <div className="product-info"><div><p className="product-category">{product.category}</p><h3><button className="product-title-button" onClick={()=>openProduct(product)}>{product.name}</button></h3><p className="product-description">{product.description}</p></div><strong>{money(product.price)}</strong></div>
           </article>)}</div>
           {!filtered.length && <p className="empty-state">No pieces found. Try another category or search.</p>}
