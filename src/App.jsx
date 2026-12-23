@@ -28,6 +28,9 @@ export default function App() {
   const [authMode, setAuthMode] = useState('signin');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [authName, setAuthName] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedPhoto, setSelectedPhoto] = useState(0);
@@ -186,15 +189,52 @@ export default function App() {
 
   async function submitAuth(event) {
     event.preventDefault();
-    if (!supabase) { setNotice('Store accounts are not connected yet.'); return; }
+    setAuthMessage('');
+    if (!supabase) { setAuthMessage('Account service is unavailable. Please try again later.'); return; }
+    if (authMode === 'signup' && authPassword !== authConfirmPassword) { setAuthMessage('Your passwords do not match.'); return; }
+    if (authPassword.length < 8) { setAuthMessage('Your password must contain at least 8 characters.'); return; }
     setAuthBusy(true);
-    const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email: authEmail, password: authPassword })
-      : await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
+    try {
+      const result = authMode === 'signup'
+        ? await supabase.auth.signUp({
+            email: authEmail.trim().toLowerCase(),
+            password: authPassword,
+            options: { data: { full_name: authName.trim() }, emailRedirectTo: window.location.origin }
+          })
+        : await supabase.auth.signInWithPassword({ email: authEmail.trim().toLowerCase(), password: authPassword });
+      if (result.error) throw result.error;
+      if (authMode === 'signup' && !result.data.session) {
+        setAuthMessage('Your account has been created. Please open the confirmation email we sent you, then return here and sign in.');
+      } else {
+        setNotice(authMode === 'signup' ? 'Your QModest account is ready. Welcome!' : 'Welcome back to QModest!');
+        setAccountOpen(false);
+        setAuthPassword('');
+        setAuthConfirmPassword('');
+        setAuthName('');
+        if (result.data.user) await loadCustomerData(result.data.user.id);
+      }
+    } catch (error) {
+      setAuthMessage(error.message || 'We could not complete your request. Please try again.');
+    } finally { setAuthBusy(false); }
+  }
+
+  async function resetPassword() {
+    setAuthMessage('');
+    if (!supabase) { setAuthMessage('Account service is unavailable.'); return; }
+    if (!authEmail.trim()) { setAuthMessage('Enter your email address first, then choose Forgot password.'); return; }
+    setAuthBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(authEmail.trim().toLowerCase(), { redirectTo: window.location.origin });
     setAuthBusy(false);
-    if (result.error) setNotice(result.error.message);
-    else if (authMode === 'signup' && !result.data.session) setNotice('Please check your email to confirm your account.');
-    else { setNotice('Welcome to QModest!'); setAccountOpen(false); setAuthPassword(''); }
+    setAuthMessage(error ? error.message : 'If an account exists for this email, a password-reset link has been sent. Check your inbox.');
+  }
+
+  async function resendConfirmation() {
+    setAuthMessage('');
+    if (!supabase || !authEmail.trim()) { setAuthMessage('Enter your email address first.'); return; }
+    setAuthBusy(true);
+    const { error } = await supabase.auth.resend({ type: 'signup', email: authEmail.trim().toLowerCase(), options: { emailRedirectTo: window.location.origin } });
+    setAuthBusy(false);
+    setAuthMessage(error ? error.message : 'A new confirmation email has been sent. Please check your inbox.');
   }
 
   async function signOut() { if (supabase) await supabase.auth.signOut(); setAccountOpen(false); setNotice('You have signed out.'); }
@@ -278,7 +318,7 @@ export default function App() {
       {orderConfirmation && <div className="admin-overlay"><section className="admin-product-panel"><p className="eyebrow">PAYMENT CONFIRMED</p><h2>Thank you for your order.</h2><p>Your QModest order number is <strong>{orderConfirmation}</strong>.</p><button className="primary-button" onClick={()=>{setOrderConfirmation('');setCheckoutOpen(false);}}>Continue shopping</button></section></div>}
       {adminOpen && isOwner && <div className="admin-overlay"><section className="admin-product-panel"><button className="panel-close" onClick={()=>setAdminOpen(false)} aria-label="Close admin"><X/></button><p className="eyebrow">QMODEST OWNER STUDIO</p><h2>Add a new piece</h2><p className="admin-help">Upload up to 10 photos for one product tile. The first photo becomes the main storefront image.</p><form onSubmit={createProduct} className="admin-product-form"><label>Product title<input required value={adminName} onChange={e=>setAdminName(e.target.value)} placeholder="e.g. Zuri embroidered abaya"/></label><label>Category<select required value={adminCategory} onChange={e=>setAdminCategory(e.target.value)}><option value="">Choose category</option>{categoriesList.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (NGN)<input type="number" min="0" required value={adminPrice} onChange={e=>setAdminPrice(e.target.value)} placeholder="45000"/></label><label>Description<textarea required value={adminDescription} onChange={e=>setAdminDescription(e.target.value)} placeholder="Fabric, fit and details..."/></label><label>Sizes (separate with commas)<input value={adminSizes} onChange={e=>setAdminSizes(e.target.value)} placeholder="S, M, L, XL, XXL"/></label><label>Colours (separate with commas)<input value={adminColors} onChange={e=>setAdminColors(e.target.value)} placeholder="Black, Navy, Mocha"/></label><label className="photo-upload-label"><ImagePlus/> Upload product photos (up to 10)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e=>setAdminPhotos(Array.from(e.target.files||[]).slice(0,10))}/><small>{adminPhotos.length} of 10 photos selected</small></label>{adminPhotos.length>0 && <div className="admin-photo-preview">{adminPhotos.map((file,i)=><img key={i} src={URL.createObjectURL(file)} alt={`Selected product ${i+1}`}/>)}</div>}<button className="primary-button" type="submit" disabled={adminBusy}>{adminBusy?'Uploading product…':'Publish product'} <ArrowRight size={16}/></button></form></section></div>}
 
-      {accountOpen && <div className="account-panel"><button className="panel-close" onClick={()=>setAccountOpen(false)} aria-label="Close account"><X size={18}/></button>{customer ? <><p className="eyebrow">MY QMODEST ACCOUNT</p><h3>Welcome back</h3><p>{customer.email}</p><p>Your saved wishlist and shopping bag sync to this account.</p><button className="primary-button" onClick={signOut}><LogOut size={16}/> Sign out</button></> : <><p className="eyebrow">YOUR QMODEST ACCOUNT</p><h3>{authMode==='signin'?'Sign in':'Create an account'}</h3><form onSubmit={submitAuth}><label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" autoComplete={authMode==='signin'?'current-password':'new-password'} minLength={8} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 8 characters"/></label><button className="primary-button" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='signin'?'Sign in':'Create account'}</button></form><button className="account-switch" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?"New to QModest? Create an account":"Already have an account? Sign in"}</button></>}</div>}
+      {accountOpen && <div className="account-panel"><button className="panel-close" onClick={()=>setAccountOpen(false)} aria-label="Close account"><X size={18}/></button>{customer ? <><p className="eyebrow">MY QMODEST ACCOUNT</p><h3>Welcome back</h3><p>{customer.email}</p><p>Your saved wishlist and shopping bag sync to this account.</p><button className="primary-button" onClick={signOut}><LogOut size={16}/> Sign out</button></> : <><p className="eyebrow">YOUR QMODEST ACCOUNT</p><h3>{authMode==='signin'?'Sign in':'Create an account'}</h3><form onSubmit={submitAuth}>{authMode==='signup' && <label>Full name<input type="text" autoComplete="name" required value={authName} onChange={e=>setAuthName(e.target.value)} placeholder="Your full name"/></label>}<label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" autoComplete={authMode==='signin'?'current-password':'new-password'} minLength={8} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 8 characters"/></label>{authMode==='signup' && <label>Confirm password<input type="password" autoComplete="new-password" minLength={8} required value={authConfirmPassword} onChange={e=>setAuthConfirmPassword(e.target.value)} placeholder="Enter your password again"/></label>}<button className="primary-button" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='signin'?'Sign in':'Create account'}</button></form>{authMessage && <p className="auth-message" role="status">{authMessage}</p>}{authMode==='signin' && <button className="account-switch" onClick={resetPassword} disabled={authBusy}>Forgot password?</button>}{authMessage.toLowerCase().includes('confirmation email') && <button className="account-switch" onClick={resendConfirmation} disabled={authBusy}>Resend confirmation email</button>}<button className="account-switch" onClick={()=>{setAuthMode(authMode==='signin'?'signup':'signin');setAuthMessage('');}}>{authMode==='signin'?"New to QModest? Create an account":"Already have an account? Sign in"}</button></>}</div>}
 
       {searchOpen && <div className="search-bar"><Search size={18} /><input autoFocus placeholder="Search the collection..." value={search} onChange={e => setSearch(e.target.value)} /><button onClick={() => { setSearch(''); setSearchOpen(false); }} aria-label="Close search"><X size={18} /></button></div>}
 
