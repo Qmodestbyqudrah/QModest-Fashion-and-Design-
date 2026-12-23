@@ -17,6 +17,7 @@ export default function App() {
   const [products, setProducts] = useState(starterProducts);
   const [activeCategory, setActiveCategory] = useState('All pieces');
   const [cart, setCart] = useState([]);
+  const [wishlist, setWishlist] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -58,6 +59,14 @@ export default function App() {
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
+  function toggleWishlist(product) {
+    setWishlist(current => current.some(item => item.id === product.id)
+      ? current.filter(item => item.id !== product.id)
+      : [...current, product]);
+    setNotice(wishlist.some(item => item.id === product.id) ? 'Removed from your wishlist' : 'Saved to your wishlist');
+    window.setTimeout(() => setNotice(''), 2600);
+  }
+
   function addToCart(product) {
     setCart(current => {
       const found = current.find(item => item.id === product.id);
@@ -77,12 +86,14 @@ export default function App() {
         <a className="brand-logo" href="#" aria-label="Q-Modest home"><img src="/qmodest-logo.svg" alt="Q-Modest Fashion and Design" /></a>
         <nav className={menuOpen ? 'nav nav-open' : 'nav'}>
           <a href="#shop" onClick={() => setMenuOpen(false)}>Shop</a>
+          <a href="#wishlist" onClick={() => setMenuOpen(false)}>Wishlist ({wishlist.length})</a>
           <a href="#story" onClick={() => setMenuOpen(false)}>Our story</a>
           <a href="#craft" onClick={() => setMenuOpen(false)}>Our craft</a>
           <a href="#contact" onClick={() => setMenuOpen(false)}>Contact</a>
         </nav>
         <div className="header-actions">
           <button className="icon-button" aria-label="Search products" onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
+          <button className="icon-button wishlist-header" aria-label="View wishlist" onClick={() => document.getElementById('wishlist')?.scrollIntoView({ behavior: 'smooth' })}><Heart /><span>{wishlist.length}</span></button>
           <button className="bag-button" aria-label="Shopping bag" onClick={() => document.getElementById('bag-panel')?.scrollIntoView({ behavior: 'smooth' })}><ShoppingBag /><span>Bag ({cartCount})</span></button>
         </div>
       </header>
@@ -114,7 +125,7 @@ export default function App() {
           <div className="category-row">{categories.map(category => <button key={category} className={activeCategory === category ? 'category active' : 'category'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
           {loading && <p className="loading-text">Bringing the collection together...</p>}
           <div className="product-grid">{filtered.map((product, index) => <article className="product-card" key={product.id}>
-            <div className="product-image">{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="product-tag">{product.tag}</span><button className="quick-add" onClick={() => addToCart(product)}>Add to bag <ArrowRight size={15} /></button></div>
+            <div className="product-image">{product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : <div className="image-placeholder">QMODEST</div>}<span className="product-tag">{product.tag}</span><button className={wishlist.some(item => item.id === product.id) ? 'wishlist-toggle saved' : 'wishlist-toggle'} aria-label={wishlist.some(item => item.id === product.id) ? 'Remove from wishlist' : 'Add to wishlist'} onClick={() => toggleWishlist(product)}><Heart size={18} fill={wishlist.some(item => item.id === product.id) ? 'currentColor' : 'none'} /></button><button className="quick-add" onClick={() => addToCart(product)}>Add to bag <ArrowRight size={15} /></button></div>
             <div className="product-info"><div><p className="product-category">{product.category}</p><h3>{product.name}</h3><p className="product-description">{product.description}</p></div><strong>{money(product.price)}</strong></div>
           </article>)}</div>
           {!filtered.length && <p className="empty-state">No pieces found. Try another category or search.</p>}
@@ -128,10 +139,12 @@ export default function App() {
 
         <section className="craft-section section-pad" id="craft"><p className="eyebrow">THE QMODEST PROMISE</p><h2>Designed with care.<br /><em>Chosen with intention.</em></h2><p>We are building a thoughtful collection of modest essentials and statement pieces, with attention to the little details that make a difference.</p><a className="primary-button dark-button" href="#shop">Find your piece <ArrowRight size={17} /></a></section>
 
+        <section className="wishlist-section section-pad" id="wishlist"><div><p className="eyebrow">SAVED FOR LATER</p><h2>Your wishlist</h2></div>{wishlist.length ? <div className="wishlist-grid">{wishlist.map(item => <article className="wishlist-item" key={item.id}>{item.image ? <img src={item.image} alt={item.name} /> : <div className="image-placeholder">QMODEST</div>}<div><strong>{item.name}</strong><span>{money(item.price)}</span><button onClick={() => addToCart(item)}>Add to bag</button><button onClick={() => toggleWishlist(item)}>Remove</button></div></article>)}</div> : <p className="empty-bag">Save the pieces you love here and come back to them anytime.</p>}</section>
+
         <section className="bag-section section-pad" id="bag-panel"><div><p className="eyebrow">YOUR SELECTION</p><h2>Your shopping bag</h2></div>{cart.length ? <div className="bag-content">{cart.map(item => <div className="bag-item" key={item.id}><div><strong>{item.name}</strong><span>{money(item.price)} × {item.quantity}</span></div><strong>{money(item.price * item.quantity)}</strong><button onClick={() => setCart(cart.filter(p => p.id !== item.id))}>Remove</button></div>)}<div className="bag-total"><span>Subtotal</span><strong>{money(cartTotal)}</strong></div><p className="checkout-note">Checkout will be available once store payments and delivery settings are configured.</p><button className="primary-button" onClick={() => setNotice('Online checkout is being set up. Please contact us to place an order for now.')}>Continue to checkout <ArrowRight size={17} /></button></div> : <p className="empty-bag">Your bag is waiting for something lovely.</p>}</section>
       </main>
 
-      <footer id="contact"><div className="footer-main"><div><a className="brand-logo footer-brand-logo" href="#"><img src="/qmodest-logo.svg" alt="Q-Modest Fashion and Design" /></a><p>Modest fashion, beautifully made.</p></div><div className="footer-links"><p className="eyebrow">EXPLORE</p><a href="#shop">Shop collection</a><a href="#story">Our story</a><a href="#craft">Our promise</a></div><div className="footer-links"><p className="eyebrow">SAY HELLO</p><a href="mailto:hello@qmodest.com"><Mail size={15} /> Email us</a><a href="https://www.instagram.com/" target="_blank" rel="noreferrer"><Instagram size={15} /> Instagram</a></div><div className="newsletter"><p className="eyebrow">A NOTE FROM QMODEST</p><p>New collections and thoughtful updates, occasionally.</p><a href="mailto:hello@qmodest.com?subject=QModest%20updates">Stay in touch <ArrowRight size={15} /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Qudrah Modest Fashion and Design</span><span>Made with intention.</span></div></footer>
+      <footer id="contact"><div className="footer-main"><div><a className="brand-logo footer-brand-logo" href="#"><img src="/qmodest-logo.svg" alt="Q-Modest Fashion and Design" /></a><p>Modest fashion, beautifully made.</p></div><div className="footer-links"><p className="eyebrow">EXPLORE</p><a href="#shop">Shop collection</a><a href="#story">Our story</a><a href="#craft">Our promise</a></div><div className="footer-links"><p className="eyebrow">SAY HELLO</p><a href="mailto:qmodestbyqudrah@gmail.com"><Mail size={15} /> qmodestbyqudrah@gmail.com</a><a href="https://www.instagram.com/" target="_blank" rel="noreferrer"><Instagram size={15} /> Instagram</a></div><div className="newsletter"><p className="eyebrow">A NOTE FROM QMODEST</p><p>New collections and thoughtful updates, occasionally.</p><a href="mailto:qmodestbyqudrah@gmail.com?subject=QModest%20updates">Stay in touch <ArrowRight size={15} /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Qudrah Modest Fashion and Design</span><span>Made with intention.</span></div></footer>
       {notice && <div className="toast" role="status">{notice}</div>}
     </div>
   );
