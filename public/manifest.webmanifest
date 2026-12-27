@@ -8,9 +8,9 @@
   "theme_color": "#0d0d0d",
   "icons": [
     {
-      "src": "/jack-joggs-logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/jack-joggs-logo.webp",
+      "sizes": "720x480",
+      "type": "image/webp",
       "purpose": "any"
     }
   ]
