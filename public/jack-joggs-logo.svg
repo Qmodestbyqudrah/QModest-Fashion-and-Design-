@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 330" role="img" aria-label="Jack and Joggs logo">
+<rect width="640" height="330" fill="#fff" opacity="0"/>
+<g transform="translate(112 20)">
+<path d="M215 0h135l-85 205c-22 53-66 82-135 82H0l31-74h110c27 0 45-12 57-38l62-145-45-30z" fill="#0d0d0d"/>
+<path d="M300 65h135l-84 188c-22 50-65 76-132 76h-5c42-16 68-42 86-81l49-111-49-72z" fill="#77787b"/>
+</g>
+<text x="320" y="314" text-anchor="middle" fill="#0d0d0d" font-family="Arial,sans-serif" font-size="76" font-style="italic" font-weight="900" letter-spacing="-5">jacknjoggs</text>
+</svg>
